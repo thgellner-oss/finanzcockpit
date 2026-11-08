@@ -6,6 +6,9 @@ import { generateTips, type Tip } from '../tips';
 import { Badge, Card, PageHeader } from '../ui';
 import type { ChatMessage } from '../types';
 import type { Page } from '../App';
+import { confirmDialog } from '../dialogs';
+import { askClaude, useAiAvailable } from '../ai';
+import { IN_CLAUDE } from '../platform';
 
 const SUGGESTIONS = [
   'Wie kann ich meine Steuererstattung erhöhen?',
@@ -33,8 +36,8 @@ function offlineAnswer(q: string, tips: Tip[]): string {
     .filter(([, kws]) => kws.some((k) => ql.includes(k)))
     .map(([a]) => a);
   const relevant = areas.length ? tips.filter((t) => areas.includes(t.area)) : tips.filter((t) => t.level !== 'gut').slice(0, 3);
-  if (!relevant.length) return 'Dazu habe ich anhand deiner Daten gerade keinen konkreten Hinweis. Ergänze ggf. weitere Daten oder hinterlege in den Einstellungen einen Claude-API-Schlüssel, dann kann ich frei auf deine Fragen eingehen.';
-  return `Hier ist, was mir in deinen Daten auffällt:\n\n${relevant.map((t) => `- **${t.title}** – ${t.text}`).join('\n')}\n\n_Tipp: Mit einem Claude-API-Schlüssel (Einstellungen) beantworte ich auch individuelle Fragen ausführlich._`;
+  if (!relevant.length) return 'Dazu habe ich anhand deiner Daten gerade keinen konkreten Hinweis. Ergänze ggf. weitere Daten, dann kann ich gezielter helfen.';
+  return `Hier ist, was mir in deinen Daten auffällt:\n\n${relevant.map((t) => `- **${t.title}** – ${t.text}`).join('\n')}${IN_CLAUDE ? '' : '\n\n_Tipp: Mit einem Claude-API-Schlüssel (Einstellungen) beantworte ich auch individuelle Fragen ausführlich._'}`;
 }
 
 /** Minimaler Markdown-Renderer (fett, kursiv, Listen, Absätze) */
@@ -68,7 +71,7 @@ export default function Assistant({ go }: { go: (p: Page) => void }) {
   const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
-  const hasKey = !!data.profile.apiKey;
+  const hasKey = !!useAiAvailable(data);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -89,7 +92,6 @@ export default function Assistant({ go }: { go: (p: Page) => void }) {
     setStreaming('');
     try {
       const history = [...data.chat, userMsg].map(({ role, content }) => ({ role, content }));
-      const { askClaude } = await import('../ai');
       const answer = await askClaude(data, history, (t) => setStreaming((s) => s + t));
       push({ role: 'assistant', content: answer, ts: Date.now() });
     } catch (e) {
@@ -108,8 +110,8 @@ export default function Assistant({ go }: { go: (p: Page) => void }) {
       <div className="grid-assistant">
         <Card className="chat-card" title={<><Sparkles size={16} /> Frag Finny</>} action={
           <div className="row gap">
-            <Badge tone={hasKey ? 'pos' : 'neutral'}>{hasKey ? 'KI aktiv' : 'Offline-Modus'}</Badge>
-            {data.chat.length > 0 && <button className="icon-btn" title="Verlauf löschen" onClick={() => confirm('Chatverlauf löschen?') && update((d) => ({ ...d, chat: [] }))}><Trash2 size={15} /></button>}
+            <Badge tone={hasKey ? 'pos' : 'neutral'}>{hasKey ? (IN_CLAUDE ? 'KI über Claude' : 'KI aktiv') : 'Offline-Modus'}</Badge>
+            {data.chat.length > 0 && <button className="icon-btn" title="Verlauf löschen" onClick={async () => (await confirmDialog('Den Chatverlauf löschen?', { danger: true, ok: 'Löschen' })) && update((d) => ({ ...d, chat: [] }))}><Trash2 size={15} /></button>}
           </div>
         }>
           <div className="chat">
@@ -117,7 +119,7 @@ export default function Assistant({ go }: { go: (p: Page) => void }) {
               <div className="chat-empty">
                 <div className="finny">🦉</div>
                 <p>Hi! Ich bin Finny. Ich kenne deine Zahlen und gebe dir Tipps zu Steuern, Kosten, Zielen und Vermögensaufbau.</p>
-                {!hasKey && <p className="muted small">Im Offline-Modus antworte ich mit Hinweisen aus deinem Check-up. <button className="link" onClick={() => go('settings')}>Claude-API-Schlüssel hinterlegen</button> für freie Antworten.</p>}
+                {!hasKey && (IN_CLAUDE ? <p className="muted small">Gerade kann ich nur mit Hinweisen aus deinem Check-up antworten.</p> : <p className="muted small">Im Offline-Modus antworte ich mit Hinweisen aus deinem Check-up. <button className="link" onClick={() => go('settings')}>Claude-API-Schlüssel hinterlegen</button> für freie Antworten.</p>)}
               </div>
             )}
             {data.chat.map((m, i) => (

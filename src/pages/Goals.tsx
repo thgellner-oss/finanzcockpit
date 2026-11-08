@@ -1,3 +1,4 @@
+import { confirmDialog } from '../dialogs';
 import { useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCollection } from '../store';
@@ -55,7 +56,7 @@ export default function Goals() {
               <div className="goal-actions">
                 <button className="btn sm" onClick={() => { setDeposit(g); setAmount(g.monthly); }}>+ Einzahlung</button>
                 <button className="icon-btn" onClick={() => setEditing(g)} aria-label="Bearbeiten"><Pencil size={15} /></button>
-                <button className="icon-btn danger" onClick={() => confirm('Ziel löschen?') && remove(g.id)} aria-label="Löschen"><Trash2 size={15} /></button>
+                <button className="icon-btn danger" onClick={async () => (await confirmDialog('Dieses Ziel löschen?', { danger: true, ok: 'Löschen' })) && remove(g.id)} aria-label="Löschen"><Trash2 size={15} /></button>
               </div>
             </div>
           );

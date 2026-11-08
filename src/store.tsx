@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { AppData } from './types';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { AppData, DocumentMeta } from './types';
+import { IN_CLAUDE, capability, type CollRef, type Db, type UserCap } from './platform';
 import { netWorth, uid } from './calc';
 
 const KEY = 'finanzcockpit:v1';
@@ -101,6 +102,7 @@ export function demoData(): AppData {
     chat: [],
     history: [],
     documents: [],
+    demo: true,
   };
   // synthetische Historie für den Verlauf
   const nw = netWorth(d);
@@ -112,45 +114,222 @@ export function demoData(): AppData {
   return d;
 }
 
-function load(): AppData {
+export function normalize(parsed: Partial<AppData>): AppData {
+  const base = emptyData();
+  return { ...base, ...parsed, profile: { ...base.profile, ...parsed.profile }, tax: { ...base.tax, ...parsed.tax }, documents: parsed.documents ?? [] } as AppData;
+}
+
+function loadLocal(): AppData {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as AppData;
-      const base = emptyData();
-      return { ...base, ...parsed, profile: { ...base.profile, ...parsed.profile }, tax: { ...base.tax, ...parsed.tax } };
-    }
+    if (raw) return normalize(JSON.parse(raw) as AppData);
   } catch {
-    /* ignore */
+    /* Browser-Speicher nicht verfügbar */
   }
   return demoData();
 }
+
+export type SyncState = 'loading' | 'saved' | 'saving' | 'error' | 'local';
 
 interface Ctx {
   data: AppData;
   update: (fn: (d: AppData) => AppData) => void;
   replace: (d: AppData) => void;
+  sync: SyncState;
+  syncError: string;
 }
 const StoreCtx = createContext<Ctx | null>(null);
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<AppData>(load);
+/** Speichern im Claude-Konto: ein Dokument für die Finanzdaten, eins je Beleg (privat, nur für dich sichtbar) */
+function useClaudePersistence(data: AppData | null, setData: (d: AppData) => void, setPhase: (p: 'loading' | 'welcome' | 'ready') => void) {
+  const coll = useRef<CollRef | null>(null);
+  const last = useRef<{ app: string; docs: Map<string, string> }>({ app: '', docs: new Map() });
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const [sync, setSync] = useState<SyncState>(IN_CLAUDE ? 'loading' : 'local');
+  const [syncError, setSyncError] = useState('');
 
+  // einmalig laden
   useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    if (!IN_CLAUDE) return;
+    let alive = true;
+    const slow = setTimeout(() => alive && setSyncError('Die Verbindung zu Claude dauert länger als üblich …'), 10000);
+    (async () => {
+      const [db, user] = await Promise.all([capability<Db>('db'), capability<UserCap>('user')]);
+      const uid = user ? await user.id() : null;
+      if (!alive) return;
+      if (!db || !uid) {
+        clearTimeout(slow);
+        setSync('local');
+        setSyncError('Speichern im Claude-Konto ist in dieser Ansicht nicht möglich – deine Eingaben bleiben nur in diesem Browser.');
+        setData(loadLocal());
+        setPhase('ready');
+        return;
+      }
+      coll.current = db.collection('data/users/' + uid);
+      try {
+        const snap = await coll.current.get();
+        clearTimeout(slow);
+        if (!alive) return;
+        setSyncError('');
+        const app = snap.docs.find((d) => d.id === 'app' && d.exists);
+        const documents = snap.docs
+          .filter((d) => d.id.startsWith('doc_') && d.exists)
+          .map((d) => (d.data() as { meta: DocumentMeta }).meta)
+          .filter(Boolean)
+          .sort((a, b) => b.uploaded - a.uploaded);
+        documents.forEach((doc) => last.current.docs.set(doc.id, JSON.stringify(doc)));
+        if (app) {
+          const state = (app.data() as { state: Partial<AppData> }).state;
+          const d = normalize({ ...state, documents });
+          last.current.app = JSON.stringify({ ...d, documents: undefined });
+          setData(d);
+          setPhase('ready');
+        } else setPhase('welcome');
+        setSync('saved');
+      } catch (e) {
+        clearTimeout(slow);
+        setSync('error');
+        setSyncError('Deine Daten konnten nicht aus Claude geladen werden. Bitte lade die Seite später neu.');
+        void e;
+      }
+    })();
+    return () => {
+      alive = false;
+      clearTimeout(slow);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Änderungen gebündelt speichern (eine Schreiboperation je Dokument nacheinander, nur bei Änderung)
+  useEffect(() => {
+    if (!IN_CLAUDE || !data || !coll.current) return;
+    const t = setTimeout(() => {
+      const c = coll.current!;
+      const { documents, ...rest } = data;
+      const state = { ...rest, chat: rest.chat.slice(-40) };
+      const appStr = JSON.stringify({ ...data, documents: undefined });
+      const jobs: (() => Promise<void>)[] = [];
+      if (appStr !== last.current.app) {
+        jobs.push(async () => {
+          await c.doc('app').set({ v: 1, savedAt: Date.now(), state });
+          last.current.app = appStr;
+        });
+      }
+      const ids = new Set(documents.map((d) => d.id));
+      documents.forEach((doc) => {
+        const str = JSON.stringify(doc);
+        if (last.current.docs.get(doc.id) !== str)
+          jobs.push(async () => {
+            await c.doc('doc_' + doc.id).set({ meta: doc });
+            last.current.docs.set(doc.id, str);
+          });
+      });
+      [...last.current.docs.keys()].filter((id) => !ids.has(id)).forEach((id) =>
+        jobs.push(async () => {
+          await c.doc('doc_' + id).delete();
+          last.current.docs.delete(id);
+        }),
+      );
+      if (!jobs.length) return;
+      setSync('saving');
+      queue.current = queue.current.then(async () => {
+        try {
+          for (const job of jobs) await job();
+          setSync('saved');
+          setSyncError('');
+        } catch (e) {
+          const code = (e as { code?: string }).code;
+          setSync('error');
+          setSyncError(
+            code === 'quota_exceeded'
+              ? 'Der Speicherplatz ist voll. Lösche alte Dokumente oder Chatverläufe.'
+              : code === 'revoked'
+                ? 'Der Zugriff auf deine gespeicherten Daten wurde beendet. Bitte lade die Seite neu.'
+                : 'Speichern fehlgeschlagen – deine letzte Änderung wird beim nächsten Mal erneut gespeichert.',
+          );
+        }
+      });
+    }, 900);
+    return () => clearTimeout(t);
   }, [data]);
+
+  return { sync, syncError };
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [data, setDataRaw] = useState<AppData | null>(() => (IN_CLAUDE ? null : loadLocal()));
+  const [phase, setPhase] = useState<'loading' | 'welcome' | 'ready'>(IN_CLAUDE ? 'loading' : 'ready');
+  const setData = (d: AppData) => setDataRaw(d);
+  const { sync, syncError } = useClaudePersistence(phase === 'ready' ? data : null, setData, setPhase);
+
+  // lokal: im Browser speichern (auch als Notfall-Kopie in Claude)
+  useEffect(() => {
+    if (!data || phase !== 'ready') return;
+    try {
+      localStorage.setItem(KEY, JSON.stringify(data));
+    } catch {
+      /* Browser-Speicher nicht verfügbar */
+    }
+  }, [data, phase]);
 
   // monatlichen Snapshot des Nettovermögens festhalten
   useEffect(() => {
+    if (!data || phase !== 'ready') return;
     const month = new Date().toISOString().slice(0, 7);
     const nw = Math.round(netWorth(data));
     const last = data.history[data.history.length - 1];
     if (!last || last.date !== month || last.netWorth !== nw) {
-      setData((d) => ({ ...d, history: [...d.history.filter((h) => h.date !== month), { date: month, netWorth: nw }].slice(-60) }));
+      setDataRaw((d) => (d ? { ...d, history: [...d.history.filter((h) => h.date !== month), { date: month, netWorth: nw }].slice(-60) } : d));
     }
-  }, [data]);
+  }, [data, phase]);
 
-  return <StoreCtx.Provider value={{ data, update: (fn) => setData((d) => fn(d)), replace: setData }}>{children}</StoreCtx.Provider>;
+  if (phase === 'loading' || !data && phase !== 'welcome')
+    return (
+      <div className="splash">
+        <div className="logo big">€</div>
+        <p>Finanzcockpit wird geladen …</p>
+        {syncError && <p className="muted small">{syncError}</p>}
+      </div>
+    );
+  if (phase === 'welcome')
+    return (
+      <Welcome
+        onStart={(d) => {
+          setDataRaw(d);
+          setPhase('ready');
+        }}
+      />
+    );
+
+  return (
+    <StoreCtx.Provider value={{ data: data!, update: (fn) => setDataRaw((d) => (d ? fn(d) : d)), replace: (d) => setDataRaw(d), sync, syncError }}>
+      {children}
+    </StoreCtx.Provider>
+  );
+}
+
+function Welcome({ onStart }: { onStart: (d: AppData) => void }) {
+  const [name, setName] = useState('');
+  return (
+    <div className="splash welcome">
+      <div className="logo big">€</div>
+      <h1>Willkommen im Finanzcockpit</h1>
+      <p className="muted">Dein persönlicher Überblick über Einkommen, Vermögen, Verträge, Steuern und Ziele. Deine Daten werden privat in deinem Claude-Konto gespeichert – nur du kannst sie sehen, am PC und am Handy.</p>
+      <label className="welcome-name">
+        <span>Wie heißt du?</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Dein Vorname" autoFocus />
+      </label>
+      <div className="btn-row center">
+        <button className="btn primary" onClick={() => onStart({ ...emptyData(), profile: { ...emptyData().profile, name: name.trim() } })}>
+          Mit meinen eigenen Daten starten
+        </button>
+        <button className="btn" onClick={() => onStart({ ...demoData(), profile: { ...demoData().profile, name: name.trim() || 'Alex' } })}>
+          Erst mal Beispieldaten ansehen
+        </button>
+      </div>
+      <p className="muted small">Die Beispieldaten kannst du jederzeit mit einem Klick löschen.</p>
+    </div>
+  );
 }
 
 export function useStore() {

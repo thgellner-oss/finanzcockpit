@@ -13,6 +13,9 @@ import Goals from './pages/Goals';
 import Assistant from './pages/Assistant';
 import Settings from './pages/Settings';
 import Documents from './pages/Documents';
+import { DialogHost } from './dialogs';
+import FileViewerHost from './docs/FileViewer';
+import { Cloud, CloudOff, Loader2 } from 'lucide-react';
 
 export type Page = 'overview' | 'income' | 'portfolio' | 'insurance' | 'assets' | 'contracts' | 'tax' | 'goals' | 'assistant' | 'settings' | 'documents';
 
@@ -30,23 +33,58 @@ const NAV: { id: Page; label: string; icon: typeof Wallet; mobile?: boolean }[] 
   { id: 'settings', label: 'Einstellungen', icon: Cog },
 ];
 
+const PAGES: Page[] = ['overview', 'income', 'portfolio', 'insurance', 'assets', 'contracts', 'tax', 'goals', 'assistant', 'settings', 'documents'];
+// „settings“ ist in Claude als Adresse reserviert, daher deutsche Namen für die Adresse
+const toHash = (p: Page) => (p === 'settings' ? 'einstellungen' : p);
+function fromHash(): Page {
+  const h = location.hash.slice(1);
+  const p = (h === 'einstellungen' ? 'settings' : h) as Page;
+  return PAGES.includes(p) ? p : 'overview';
+}
+function safeGet(k: string) {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+function SyncBadge({ sync, error }: { sync: string; error: string }) {
+  if (sync === 'local' && !error) return null;
+  const label = sync === 'saving' ? 'Speichere …' : sync === 'saved' ? 'In Claude gespeichert' : sync === 'error' ? 'Nicht gespeichert' : sync === 'local' ? 'Nur in diesem Browser' : 'Lade …';
+  return (
+    <div className={`sync-badge ${sync}`} title={error || label}>
+      {sync === 'saving' || sync === 'loading' ? <Loader2 size={14} className="spin" /> : sync === 'saved' ? <Cloud size={14} /> : <CloudOff size={14} />}
+      <span>{label}</span>
+    </div>
+  );
+}
+
 function Shell() {
-  const { data } = useStore();
-  const [page, setPage] = useState<Page>(() => (location.hash.slice(1) as Page) || 'overview');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem('finanzcockpit:theme') as 'light' | 'dark') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  const { data, sync, syncError } = useStore();
+  const [page, setPage] = useState<Page>(() => fromHash());
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => (safeGet('finanzcockpit:theme') as 'light' | 'dark') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const [menu, setMenu] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('finanzcockpit:theme', theme);
+    try {
+      localStorage.setItem('finanzcockpit:theme', theme);
+    } catch {
+      /* ignorieren */
+    }
   }, [theme]);
   useEffect(() => {
-    location.hash = page;
+    try {
+      if (location.hash.slice(1) !== toHash(page)) location.hash = toHash(page);
+    } catch {
+      /* Adresse in manchen Ansichten nicht änderbar */
+    }
     window.scrollTo({ top: 0 });
     setMenu(false);
   }, [page]);
   useEffect(() => {
-    const h = () => setPage((location.hash.slice(1) as Page) || 'overview');
+    const h = () => setPage(fromHash());
     window.addEventListener('hashchange', h);
     return () => window.removeEventListener('hashchange', h);
   }, []);
@@ -85,6 +123,7 @@ function Shell() {
             </button>
           ))}
         </nav>
+        <SyncBadge sync={sync} error={syncError} />
         <button className="nav-item theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           {theme === 'dark' ? 'Heller Modus' : 'Dunkler Modus'}
@@ -100,8 +139,11 @@ function Shell() {
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
         </header>
+        {syncError && sync !== 'saved' && <div className="sync-error">{syncError}</div>}
         {view}
       </main>
+      <DialogHost />
+      <FileViewerHost />
 
       <nav className="bottom-nav">
         {NAV.filter((n) => n.mobile).map((n) => (

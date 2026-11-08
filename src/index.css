@@ -370,3 +370,19 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .main { overflow-x: clip; }
 .job-list li { flex-wrap: wrap; }
 .job-list li .grow { min-width: 0; overflow-wrap: anywhere; }
+
+/* Claude-Variante */
+.splash { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
+.splash.welcome { max-width: 620px; margin: 0 auto; }
+.splash h1 { font-size: 30px; }
+.logo.big { width: 64px; height: 64px; font-size: 32px; border-radius: 18px; display: grid; place-items: center; background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: #fff; font-weight: 800; }
+.welcome-name { display: flex; flex-direction: column; gap: 6px; width: min(320px, 100%); text-align: left; font-weight: 600; font-size: 14px; margin-top: 8px; }
+.btn-row.center { justify-content: center; }
+.btn.danger-solid { background: var(--neg); color: #fff; border-color: var(--neg); }
+.sync-badge { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 6px 12px; }
+.sync-badge.saved { color: var(--pos); }
+.sync-badge.error { color: var(--neg); }
+.sync-error { background: var(--warn-soft); color: var(--warn); padding: 10px 14px; border-radius: 12px; margin: 0 auto 16px; max-width: 1240px; font-size: 14px; }
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--info-soft); border: 1px solid var(--border); border-radius: 16px; padding: 14px 18px; }
+.start-card ol { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
+.review-preview.viewer { max-height: 80vh; min-height: 300px; }

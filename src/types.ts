@@ -120,6 +120,7 @@ export interface AppData {
   chat: ChatMessage[];
   history: { date: string; netWorth: number }[];
   documents: DocumentMeta[];
+  demo?: boolean; // true = Beispieldaten aktiv
 }
 
 export type DocType = 'Gehaltsabrechnung' | 'Versicherung' | 'Vertrag' | 'Rechnung' | 'Steuerbeleg' | 'Depotauszug' | 'Sonstiges';
@@ -141,6 +142,7 @@ export interface DocumentMeta {
   confidence: number; // 0..1
   text: string; // ausgelesener Text für die Suche (gekürzt)
   draft: Record<string, unknown>; // ausgelesene, noch nicht übernommene Werte
+  assetId?: string; // Datei-Ablage in Claude
   linked?: { collection: 'payslips' | 'insurances' | 'contracts' | 'positions'; id: string };
   tax?: { kind: TaxReceiptKind; amount: number; year: number };
 }

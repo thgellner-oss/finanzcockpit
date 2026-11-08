@@ -1,3 +1,5 @@
+import { confirmDialog } from '../dialogs';
+import { emptyData } from '../store';
 import { Area, AreaChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ArrowRight, Landmark, PiggyBank, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import { useStore } from '../store';
@@ -7,7 +9,7 @@ import { Badge, Card, CHART_COLORS, Progress, Stat } from '../ui';
 import type { Page } from '../App';
 
 export default function Overview({ go }: { go: (p: Page) => void }) {
-  const { data } = useStore();
+  const { data, replace } = useStore();
   const nw = netWorth(data);
   const alloc = allocation(data);
   const allocTotal = alloc.reduce((s, a) => s + a.value, 0);
@@ -21,6 +23,35 @@ export default function Overview({ go }: { go: (p: Page) => void }) {
 
   return (
     <div className="page">
+      {data.demo && (
+        <div className="demo-banner">
+          <div>
+            <strong>Du siehst gerade Beispieldaten.</strong>
+            <span className="muted small"> Schau dich in Ruhe um – wenn du bereit bist, startest du mit deinen eigenen Zahlen.</span>
+          </div>
+          <button
+            className="btn primary sm"
+            onClick={async () => {
+              if (!(await confirmDialog('Beispieldaten löschen und mit deinen eigenen Daten starten?', { ok: 'Eigene Daten starten' }))) return;
+              const fresh = emptyData();
+              replace({ ...fresh, profile: { ...fresh.profile, name: data.profile.name === 'Alex' ? '' : data.profile.name, apiKey: data.profile.apiKey } });
+            }}
+          >
+            Mit eigenen Daten starten
+          </button>
+        </div>
+      )}
+      {!data.demo && data.payslips.length + data.assets.length + data.contracts.length + data.positions.length === 0 && (
+        <div className="card start-card">
+          <h3>Los geht's – so füllst du dein Finanzcockpit 🚀</h3>
+          <ol>
+            <li><button className="link" onClick={() => go('documents')}>Dokumente hochladen</button> – Gehaltsabrechnung, Versicherungs-Standmitteilung oder Verträge als PDF oder Foto. Wir lesen sie für dich aus.</li>
+            <li><button className="link" onClick={() => go('assets')}>Konten & Vermögen eintragen</button> – Girokonto, Tagesgeld, Immobilien.</li>
+            <li><button className="link" onClick={() => go('contracts')}>Laufende Kosten erfassen</button> – Miete, Versicherungen, Abos.</li>
+            <li><button className="link" onClick={() => go('goals')}>Ein Sparziel anlegen</button> – z. B. Notgroschen oder Urlaub.</li>
+          </ol>
+        </div>
+      )}
       <div className="hero">
         <div>
           <p className="hero-greet">

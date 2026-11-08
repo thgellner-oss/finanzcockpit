@@ -6,7 +6,10 @@ import { Badge, Card, EntityForm, Modal, PageHeader, Stat } from '../ui';
 import type { Contract, DocType, DocumentMeta, Insurance, Payslip, Position, TaxReceiptKind } from '../types';
 import { ACCEPT, applyEntity, applyPositions, applyTaxReceipt, draftEntity, importFile, reExtractWithAi, removeDocument } from '../docs/importer';
 import { getFile, openFile } from '../docs/fileStore';
+import { IN_CLAUDE } from '../platform';
 import PdfPreview from '../docs/PdfPreview';
+import { confirmDialog } from '../dialogs';
+import { useAiAvailable } from '../ai';
 import { payslipFields } from './Income';
 import { insuranceFields } from './Insurance';
 import { contractFields } from './Contracts';
@@ -19,6 +22,8 @@ type Job = { name: string; state: 'läuft' | 'fertig' | 'fehler'; msg?: string }
 
 export default function Documents() {
   const { data, update } = useStore();
+  const aiOn = !!useAiAvailable(data);
+  const ai = { on: aiOn, apiKey: data.profile.apiKey };
   const [jobs, setJobs] = useState<Job[]>([]);
   const [drag, setDrag] = useState(false);
   const [query, setQuery] = useState('');
@@ -33,7 +38,7 @@ export default function Documents() {
     setJobs((j) => [...list.map((f) => ({ name: f.name, state: 'läuft' as const })), ...j].slice(0, 12));
     for (const f of list) {
       try {
-        const { doc, warning } = await importFile(f, data.profile.apiKey);
+        const { doc, warning } = await importFile(f, ai);
         update((d) => ({ ...d, documents: [doc, ...d.documents] }));
         setJobs((j) => j.map((x) => (x.name === f.name && x.state === 'läuft' ? { ...x, state: 'fertig', msg: warning || `erkannt als ${doc.docType}` } : x)));
         if (list.length === 1) setReviewId(doc.id);
@@ -79,10 +84,10 @@ export default function Documents() {
         <strong>Dateien hierher ziehen oder klicken</strong>
         <span className="muted small">PDF, JPG oder PNG · auf dem Handy direkt fotografieren · mehrere Dateien gleichzeitig möglich</span>
         <span className="small">
-          {data.profile.apiKey ? (
+          {aiOn ? (
             <Badge tone="pos"><Sparkles size={12} /> KI-Erkennung aktiv – auch Scans und Fotos</Badge>
           ) : (
-            <Badge tone="neutral">Texterkennung für digitale PDFs · für Scans/Fotos API-Schlüssel hinterlegen</Badge>
+            <Badge tone="neutral">Texterkennung für digitale PDFs · Scans und Fotos bitte von Hand ergänzen</Badge>
           )}
         </span>
       </label>
@@ -160,13 +165,13 @@ export default function Documents() {
                     </td>
                     <td className="row-actions">
                       <button className="btn sm" onClick={() => setReviewId(d.id)}>{d.status === 'übernommen' ? 'Ansehen' : 'Prüfen'}</button>
-                      <button className="icon-btn" onClick={() => openFile(d.id)} aria-label="Original öffnen"><Eye size={15} /></button>
+                      <button className="icon-btn" onClick={() => openFile(d)} aria-label="Original öffnen"><Eye size={15} /></button>
                       <button
                         className="icon-btn danger"
                         aria-label="Löschen"
-                        onClick={() => {
-                          if (!confirm('Dokument löschen? Bereits übernommene Werte bleiben erhalten.')) return;
-                          removeDocument(d.id);
+                        onClick={async () => {
+                          if (!(await confirmDialog('Dieses Dokument löschen? Bereits übernommene Werte bleiben erhalten.', { danger: true, ok: 'Löschen' }))) return;
+                          removeDocument(d);
                           update((x) => ({ ...x, documents: x.documents.filter((y) => y.id !== d.id) }));
                         }}
                       >
@@ -180,7 +185,7 @@ export default function Documents() {
           </div>
         )}
       </Card>
-      <p className="disclaimer">Die Originaldateien werden nur in diesem Browser gespeichert (nicht im JSON-Export enthalten). Ausgelesene Werte bitte immer kurz prüfen.</p>
+      <p className="disclaimer">{IN_CLAUDE ? 'Die Originaldateien werden privat im Finanzcockpit in deinem Claude-Konto gespeichert.' : 'Die Originaldateien werden nur in diesem Browser gespeichert (nicht im JSON-Export enthalten).'} Ausgelesene Werte bitte immer kurz prüfen.</p>
 
       {review && <ReviewDialog key={review.id + review.docType + review.extractedVia} doc={review} onClose={() => setReviewId(null)} />}
     </div>
@@ -189,6 +194,7 @@ export default function Documents() {
 
 function ReviewDialog({ doc, onClose }: { doc: DocumentMeta; onClose: () => void }) {
   const { data, update } = useStore();
+  const aiOn = !!useAiAvailable(data);
   const [url, setUrl] = useState('');
   const [blob, setBlob] = useState<Blob | null>(null);
   const [busy, setBusy] = useState(false);
@@ -197,7 +203,7 @@ function ReviewDialog({ doc, onClose }: { doc: DocumentMeta; onClose: () => void
 
   useEffect(() => {
     let u = '';
-    getFile(doc.id).then((b) => {
+    getFile(doc).then((b) => {
       if (!b) return;
       setBlob(b);
       setUrl((u = URL.createObjectURL(b)));
@@ -205,7 +211,7 @@ function ReviewDialog({ doc, onClose }: { doc: DocumentMeta; onClose: () => void
     return () => {
       if (u) URL.revokeObjectURL(u);
     };
-  }, [doc.id]);
+  }, [doc.id, doc.assetId]);
 
   const setDoc = (patch: Partial<DocumentMeta>) => update((d) => ({ ...d, documents: d.documents.map((x) => (x.id === doc.id ? { ...x, ...patch } : x)) }));
   const entity = draftEntity(doc, data);
@@ -215,7 +221,7 @@ function ReviewDialog({ doc, onClose }: { doc: DocumentMeta; onClose: () => void
     setBusy(true);
     setError('');
     try {
-      const next = await reExtractWithAi(doc, data.profile.apiKey);
+      const next = await reExtractWithAi(doc, { on: aiOn, apiKey: data.profile.apiKey });
       update((d) => ({ ...d, documents: d.documents.map((x) => (x.id === doc.id ? next : x)) }));
     } catch (e) {
       setError((e as Error).message);
@@ -239,7 +245,7 @@ function ReviewDialog({ doc, onClose }: { doc: DocumentMeta; onClose: () => void
               {doc.extractedVia === 'KI' ? <><Sparkles size={12} /> KI-erkannt</> : doc.extractedVia}
             </Badge>
             <Badge tone={doc.confidence >= 0.7 ? 'pos' : doc.confidence >= 0.4 ? 'warn' : 'neg'}>Sicherheit {Math.round(doc.confidence * 100)} %</Badge>
-            {data.profile.apiKey && (
+            {aiOn && (
               <button className="btn sm" disabled={busy} onClick={aiAgain}>
                 {busy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />} Mit KI neu auslesen
               </button>
@@ -356,7 +362,7 @@ export function DocClip({ entityId }: { entityId: string }) {
   const doc = data.documents.find((d) => d.linked?.id === entityId);
   if (!doc) return null;
   return (
-    <button className="icon-btn" title={`Beleg öffnen: ${doc.fileName}`} onClick={() => openFile(doc.id)}>
+    <button className="icon-btn" title={`Beleg öffnen: ${doc.fileName}`} onClick={() => openFile(doc)}>
       <Paperclip size={15} />
     </button>
   );

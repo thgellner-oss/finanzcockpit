@@ -1,3 +1,4 @@
+import { confirmDialog } from './dialogs';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { uid } from './calc';
@@ -207,7 +208,7 @@ export function CrudTable<T extends { id: string }>({
                     </button>
                     <button
                       className="icon-btn danger"
-                      onClick={() => confirm('Eintrag wirklich löschen?') && onRemove(it.id)}
+                      onClick={async () => (await confirmDialog('Diesen Eintrag wirklich löschen?', { danger: true, ok: 'Löschen' })) && onRemove(it.id)}
                       aria-label="Löschen"
                     >
                       <Trash2 size={15} />

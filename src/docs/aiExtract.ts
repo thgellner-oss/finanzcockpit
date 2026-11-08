@@ -1,127 +1,92 @@
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { z } from 'zod';
-import { blobToBase64 } from './fileStore';
+import { IN_CLAUDE, capability, claudeErrorText, type SampleFn } from '../platform';
 import type { Extraction } from './parsers';
+import { PROMPT } from './extractPrompt';
 
-const num = z.number().nullable();
-const str = z.string().nullable();
-const interval = z.enum(['monatlich', 'vierteljährlich', 'halbjährlich', 'jährlich']).nullable();
+export type AiExtraction = Extraction & { summary?: string; tags?: string[] };
 
-const Schema = z.object({
-  docType: z.enum(['Gehaltsabrechnung', 'Versicherung', 'Vertrag', 'Rechnung', 'Steuerbeleg', 'Depotauszug', 'Sonstiges']),
-  title: z.string(),
-  issuer: z.string(),
-  date: z.string().describe('Belegdatum als YYYY-MM-DD oder leer'),
-  summary: z.string().describe('Ein bis zwei Sätze, was das Dokument ist und was wichtig ist'),
-  tags: z.array(z.string()),
-  payslip: z
-    .object({ month: z.string().describe('YYYY-MM'), employer: str, gross: num, incomeTax: num, soli: num, churchTax: num, pension: num, health: num, care: num, unemployment: num, net: num })
-    .nullable(),
-  insurance: z
-    .object({
-      name: str,
-      provider: str,
-      kind: z.enum(['Kapital-LV', 'Fondsgebundene LV', 'Private Rente', 'Riester', 'Rürup', 'bAV', 'Sonstige']).nullable(),
-      surrenderValue: num,
-      valueDate: str,
-      premium: num,
-      interval,
-      maturity: str,
-      expectedPayout: num,
-      contractNo: str,
-    })
-    .nullable(),
-  contract: z
-    .object({
-      name: str,
-      provider: str,
-      category: z.enum(['Wohnen', 'Versicherung', 'Kredit', 'Abo', 'Mobilität', 'Kommunikation', 'Energie', 'Sonstiges']).nullable(),
-      amount: num,
-      interval,
-      startDate: str,
-      endDate: str,
-      noticePeriod: str,
-      contractNo: str,
-    })
-    .nullable(),
-  taxReceipt: z
-    .object({
-      kind: z.enum(['Spende', 'Handwerker', 'Haushaltshilfe', 'Arbeitsmittel', 'Fortbildung', 'Sonstige Werbungskosten']),
-      amount: z.number().describe('Steuerlich relevanter Betrag; bei Handwerkern/Haushaltshilfen nur Arbeits- und Fahrtkosten inkl. MwSt.'),
-      year: z.number(),
-    })
-    .nullable(),
-  positions: z
-    .array(z.object({ name: z.string(), isin: str, quantity: num, currentPrice: num, buyPrice: num }))
-    .nullable(),
-});
+const SHAPE = `Antworte ausschließlich mit einem JSON-Objekt in genau dieser Form:
+{"docType":"Gehaltsabrechnung|Versicherung|Vertrag|Rechnung|Steuerbeleg|Depotauszug|Sonstiges","title":"…","issuer":"…","date":"YYYY-MM-DD oder leer","summary":"1–2 Sätze","tags":["…"],
+ "payslip":{"month":"YYYY-MM","employer":"…","gross":0,"incomeTax":0,"soli":0,"churchTax":0,"pension":0,"health":0,"care":0,"unemployment":0,"net":0} oder null,
+ "insurance":{"name":"…","provider":"…","kind":"Kapital-LV|Fondsgebundene LV|Private Rente|Riester|Rürup|bAV|Sonstige","surrenderValue":0,"valueDate":"YYYY-MM-DD","premium":0,"interval":"monatlich|vierteljährlich|halbjährlich|jährlich","maturity":"YYYY-MM-DD","expectedPayout":0,"contractNo":"…"} oder null,
+ "contract":{"name":"…","provider":"…","category":"Wohnen|Versicherung|Kredit|Abo|Mobilität|Kommunikation|Energie|Sonstiges","amount":0,"interval":"monatlich|vierteljährlich|halbjährlich|jährlich","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","noticePeriod":"z. B. 3 Monate","contractNo":"…"} oder null,
+ "taxReceipt":{"kind":"Spende|Handwerker|Haushaltshilfe|Arbeitsmittel|Fortbildung|Sonstige Werbungskosten","amount":0,"year":2026} oder null,
+ "positions":[{"name":"…","isin":"…","quantity":0,"currentPrice":0,"buyPrice":0}] oder null}`;
 
-const PROMPT = `Lies dieses deutsche Finanzdokument aus und gib die Daten im vorgegebenen Format zurück.
-- Wähle den passenden docType. Fülle nur den dazu passenden Abschnitt (payslip, insurance, contract, taxReceipt oder positions); alle anderen Abschnitte sind null.
-- Beträge als Zahl in Euro (Punkt als Dezimaltrenner), Datumsangaben als YYYY-MM-DD. Unbekannte Werte: null. Erfinde keine Werte.
-- Gehaltsabrechnung: nur Arbeitnehmeranteile der Sozialversicherung; net = Auszahlungsbetrag.
-- Versicherung: surrenderValue = Rückkaufswert; expectedPayout = prognostizierte Ablauf-/Kapitalleistung.
-- Rechnung von Handwerkern oder haushaltsnahen Diensten, Spendenquittungen, Arbeitsmittel oder Fortbildung: docType Steuerbeleg.
-- tags: 1–4 kurze deutsche Schlagwörter.`;
+type Raw = {
+  docType?: string;
+  title?: string;
+  issuer?: string;
+  date?: string;
+  summary?: string;
+  tags?: unknown;
+  payslip?: Record<string, unknown> | null;
+  insurance?: Record<string, unknown> | null;
+  contract?: Record<string, unknown> | null;
+  taxReceipt?: { kind: string; amount: number; year: number } | null;
+  positions?: Record<string, unknown>[] | null;
+};
 
-export async function extractWithClaude(apiKey: string, blob: Blob, mime: string, pdfText: string): Promise<Extraction & { summary: string; tags: string[] }> {
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-  const data = await blobToBase64(blob);
-  const source =
-    mime === 'application/pdf'
-      ? ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } } as const)
-      : ({ type: 'image', source: { type: 'base64', media_type: mime as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif', data } } as const);
+const TYPES = ['Gehaltsabrechnung', 'Versicherung', 'Vertrag', 'Rechnung', 'Steuerbeleg', 'Depotauszug', 'Sonstiges'] as const;
 
-  let res;
-  try {
-    res = await client.beta.messages.parse({
-      model: 'claude-opus-5-5',
-      max_tokens: 16000,
-      output_config: { effort: 'low', format: betaZodOutputFormat(Schema) },
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      messages: [
-        {
-          role: 'user',
-          content: [source, { type: 'text', text: pdfText ? `${PROMPT}\n\nZur Hilfe der maschinell gelesene Text:\n${pdfText.slice(0, 12000)}` : PROMPT }],
-        },
-      ],
-    });
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('API-Schlüssel ungültig – bitte in den Einstellungen prüfen.');
-    if (e instanceof Anthropic.RateLimitError) throw new Error('Zu viele Anfragen – bitte kurz warten.');
-    if (e instanceof Anthropic.APIConnectionError) throw new Error('Keine Verbindung zur KI.');
-    if (e instanceof Anthropic.APIError) throw new Error(`KI-Fehler (${e.status ?? '?'}): ${e.message}`);
-    throw e;
-  }
-  if (res.stop_reason === 'refusal') throw new Error('Die KI konnte dieses Dokument nicht verarbeiten.');
-  const out = res.parsed_output;
-  if (!out) throw new Error('Die KI-Antwort konnte nicht gelesen werden.');
-
-  const clean = (o: Record<string, unknown> | null) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== null && v !== ''));
+/** Wandelt die KI-Antwort in das interne Format um (prüft die Felder, da die KI-Ausgabe nicht validiert ist) */
+export function mapRaw(out: Raw): AiExtraction {
+  const docType = (TYPES as readonly string[]).includes(String(out.docType)) ? (out.docType as Extraction['docType']) : 'Sonstiges';
+  const clean = (o: Record<string, unknown> | null | undefined) =>
+    Object.fromEntries(
+      Object.entries(o ?? {})
+        .filter(([, v]) => v !== null && v !== '' && v !== undefined)
+        .map(([k, v]) => [k, typeof v === 'string' && /^-?\d+([.,]\d+)?$/.test(v) && !/month|date|maturity|contractNo|isin/i.test(k) ? Number(v.replace(',', '.')) : v]),
+    );
   const draft =
-    out.docType === 'Gehaltsabrechnung'
+    docType === 'Gehaltsabrechnung'
       ? clean(out.payslip)
-      : out.docType === 'Versicherung'
+      : docType === 'Versicherung'
         ? clean(out.insurance)
-        : out.docType === 'Vertrag' || out.docType === 'Rechnung'
+        : docType === 'Vertrag' || docType === 'Rechnung'
           ? clean(out.contract)
-          : out.docType === 'Steuerbeleg'
-            ? clean(out.taxReceipt)
-            : out.docType === 'Depotauszug'
-              ? { positions: out.positions ?? [] }
+          : docType === 'Steuerbeleg'
+            ? clean(out.taxReceipt as Record<string, unknown> | null)
+            : docType === 'Depotauszug'
+              ? { positions: Array.isArray(out.positions) ? out.positions.map((p) => clean(p)) : [] }
               : {};
-
+  const tr = out.taxReceipt;
   return {
-    docType: out.docType,
-    title: out.title,
-    issuer: out.issuer,
-    date: out.date,
+    docType,
+    title: String(out.title ?? ''),
+    issuer: String(out.issuer ?? ''),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(out.date)) ? String(out.date) : '',
     draft,
     confidence: 0.95,
-    tax: out.taxReceipt ?? undefined,
-    summary: out.summary,
-    tags: out.tags,
+    tax: tr && Number.isFinite(Number(tr.amount)) ? { kind: tr.kind as NonNullable<Extraction['tax']>['kind'], amount: Number(tr.amount), year: Number(tr.year) || new Date().getFullYear() } : undefined,
+    summary: String(out.summary ?? ''),
+    tags: Array.isArray(out.tags) ? out.tags.map(String).slice(0, 4) : [],
   };
+}
+
+export async function extractWithClaude(apiKey: string, blob: Blob, mime: string, pdfText: string): Promise<AiExtraction> {
+  if (!IN_CLAUDE) {
+    const { extractWithClaudeSdk } = await import('./aiExtractSdk');
+    return extractWithClaudeSdk(apiKey, blob, mime, pdfText);
+  }
+  const sample = await capability<SampleFn>('sample');
+  if (!sample) throw new Error('Die KI-Erkennung ist in dieser Ansicht nicht verfügbar.');
+
+  // Text-PDFs als Text schicken; Scans und Fotos als Bilder
+  let images: Blob[] | undefined;
+  if (!pdfText.trim() || pdfText.trim().length < 40) {
+    const limits = await sample.limits().catch(() => ({}) as { images?: { maxCount: number } });
+    if (!limits.images) throw new Error('Bilder können in dieser Ansicht nicht an Claude geschickt werden.');
+    if (mime === 'application/pdf') {
+      const { renderPdfPages } = await import('./pdfText');
+      images = await renderPdfPages(blob, Math.min(3, limits.images.maxCount));
+    } else images = [blob];
+  }
+  const prompt = `${PROMPT}\n\n${SHAPE}\n\n${images ? 'Das Dokument ist als Bild beigefügt.' : `Text des Dokuments:\n${pdfText.slice(0, 15000)}`}`;
+  try {
+    const out = await sample.json<Raw>(prompt, images ? { images } : {});
+    if (!out || typeof out !== 'object') throw { code: 'invalid_json' };
+    return mapRaw(out);
+  } catch (e) {
+    throw new Error(claudeErrorText(e));
+  }
 }

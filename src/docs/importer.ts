@@ -16,37 +16,40 @@ async function readText(blob: Blob, mime: string) {
   }
 }
 
-async function extract(apiKey: string, blob: Blob, mime: string, text: string, fileName: string, forceAi = false) {
+export type AiCfg = { on: boolean; apiKey: string };
+
+async function extract(ai: AiCfg, blob: Blob, mime: string, text: string, fileName: string, forceAi = false) {
   let result: Extraction & { summary?: string; tags?: string[] } = text.trim().length > 40 ? parseDocument(text, fileName) : { docType: 'Sonstiges', title: fileName, issuer: '', date: '', draft: {}, confidence: 0 };
   let via: DocumentMeta['extractedVia'] = 'Texterkennung';
   let warning = '';
-  if (apiKey && (forceAi || result.confidence < 0.7 || !text.trim())) {
+  if (ai.on && (forceAi || result.confidence < 0.7 || !text.trim())) {
     try {
       const { extractWithClaude } = await import('./aiExtract');
-      result = await extractWithClaude(apiKey, blob, mime, text);
+      result = await extractWithClaude(ai.apiKey, blob, mime, text);
       via = 'KI';
     } catch (e) {
       warning = (e as Error).message;
     }
   } else if (!text.trim()) {
-    warning = 'Kein Text gefunden (Scan oder Foto). Hinterlege einen Claude-API-Schlüssel für die automatische Erkennung oder trage die Werte von Hand ein.';
+    warning = 'Kein Text gefunden (Scan oder Foto). Ohne KI-Erkennung bitte die Werte von Hand eintragen.';
   }
   return { result, via, warning };
 }
 
 /** Datei aufnehmen, speichern, auslesen → neues Dokument im Eingang */
-export async function importFile(file: File, apiKey: string): Promise<{ doc: DocumentMeta; warning: string }> {
+export async function importFile(file: File, ai: AiCfg): Promise<{ doc: DocumentMeta; warning: string }> {
   if (file.size > MAX_SIZE) throw new Error(`${file.name}: Datei ist größer als 20 MB.`);
   const mime = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : '');
   if (!ACCEPT.split(',').includes(mime)) throw new Error(`${file.name}: Nur PDF, JPG, PNG oder WebP werden unterstützt.`);
   const id = uid();
-  await putFile(id, file);
+  const assetId = await putFile(id, file, mime);
   const text = await readText(file, mime);
-  const { result, via, warning } = await extract(apiKey, file, mime, text, file.name);
+  const { result, via, warning } = await extract(ai, file, mime, text, file.name);
   return {
     warning,
     doc: {
       id,
+      assetId,
       fileName: file.name,
       mime,
       size: file.size,
@@ -66,11 +69,11 @@ export async function importFile(file: File, apiKey: string): Promise<{ doc: Doc
   };
 }
 
-export async function reExtractWithAi(doc: DocumentMeta, apiKey: string): Promise<DocumentMeta> {
-  const blob = await getFile(doc.id);
+export async function reExtractWithAi(doc: DocumentMeta, ai: AiCfg): Promise<DocumentMeta> {
+  const blob = await getFile(doc);
   if (!blob) throw new Error('Originaldatei nicht gefunden.');
   const text = await readText(blob, doc.mime);
-  const { result, via, warning } = await extract(apiKey, blob, doc.mime, text, doc.fileName, true);
+  const { result, via, warning } = await extract(ai, blob, doc.mime, text, doc.fileName, true);
   if (warning) throw new Error(warning);
   return { ...doc, docType: result.docType, title: result.title, issuer: result.issuer, date: result.date, tags: result.tags ?? doc.tags, extractedVia: via, confidence: result.confidence, draft: result.draft, tax: result.tax, text: [result.summary, text].filter(Boolean).join('\n').slice(0, 4000) };
 }
@@ -135,6 +138,6 @@ export function applyPositions(data: AppData, doc: DocumentMeta, rows: Partial<P
   return { ...data, positions, documents: data.documents.map((x) => (x.id === doc.id ? { ...doc, status: 'übernommen' } : x)) };
 }
 
-export async function removeDocument(id: string) {
-  await deleteFile(id).catch(() => undefined);
+export async function removeDocument(doc: DocumentMeta) {
+  await deleteFile(doc).catch(() => undefined);
 }

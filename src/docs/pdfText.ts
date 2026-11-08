@@ -30,3 +30,23 @@ export async function extractPdfText(blob: Blob, maxPages = 6): Promise<string> 
   }
   return pages.join('\n\n');
 }
+
+/** Rendert die ersten Seiten eines PDFs als Bilder (für eingescannte PDFs ohne Text) */
+export async function renderPdfPages(blob: Blob, maxPages = 3): Promise<Blob[]> {
+  const pdfjs = await import('pdfjs-dist');
+  const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  const out: Blob[] = [];
+  for (let n = 1; n <= Math.min(pdf.numPages, maxPages); n++) {
+    const page = await pdf.getPage(n);
+    const viewport = page.getViewport({ scale: 2 });
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({ canvas, viewport }).promise;
+    const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+    if (png) out.push(png);
+  }
+  return out;
+}
