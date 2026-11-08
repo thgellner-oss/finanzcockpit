@@ -24,7 +24,18 @@ Beim ersten Start sind Beispieldaten geladen. Unter **Einstellungen → Alles l�
 | Verträge & Kosten | Überblick nach Kategorie oder Details-Tabelle; Warnung vor Kündigungsfristen |
 | Steuer-Forecast | Schätzung von Erstattung oder Nachzahlung (Tarif § 32a EStG 2025/2026), Rechenweg nachvollziehbar |
 | Ziele | Sparziele mit Prognose, ob sie im Plan sind, und Einzahlungen |
+| Dokumente | PDFs und Fotos hochladen, automatisch erkennen (Gehaltsabrechnung, Versicherungs-Standmitteilung, Vertrag, Rechnung, Steuerbeleg, Depotauszug), prüfen und mit einem Klick übernehmen; durchsuchbares Archiv |
 | Assistent | Regelbasierter Check-up (offline) und optional Chat mit Claude |
+
+## Dokumenten-Import
+
+1. **Texterkennung (offline):** Digitale PDFs werden mit pdf.js gelesen; Regeln für deutsche Dokumente erkennen Art und Werte (z. B. „Gesamtbrutto“, „Lohnsteuer“, „Rückkaufswert“, „Kündigungsfrist“, „Arbeitskosten“ nach § 35a).
+2. **KI-Erkennung (optional):** Mit API-Schlüssel liest Claude auch Scans, Handyfotos und Depotauszüge und liefert strukturierte Daten. Bei unsicherer Texterkennung wird automatisch die KI genutzt.
+3. **Prüfen & Übernehmen:** Vorschau links, Werte rechts. Bestehende Einträge werden erkannt (gleicher Abrechnungsmonat, gleiche Police, gleiche Vertragsnummer) und aktualisiert statt doppelt angelegt.
+4. **Steuerbelege** (Spenden, Handwerker, Haushaltshilfen, Arbeitsmittel, Fortbildung) fließen automatisch in den Steuer-Forecast.
+5. In Einkommen, Vorsorge und Verträgen öffnet eine Büroklammer den verknüpften Originalbeleg.
+
+Originaldateien liegen in IndexedDB im Browser und sind nicht Teil des JSON-Exports.
 
 ## Datenschutz
 
@@ -39,6 +50,7 @@ React 19 + TypeScript + Vite, Recharts für Diagramme, lucide-react für Icons, 
 - `src/tips.ts` – regelbasierte Tipps und der Finanz-Snapshot für die KI
 - `src/ai.ts` – Anbindung an Claude (Streaming)
 - `src/store.tsx` – Datenhaltung, Beispieldaten
+- `src/docs/*` – Dokumentenablage, PDF-Text, Erkennungsregeln, KI-Extraktion, Übernahme
 - `src/pages/*` – die einzelnen Bereiche
 
 ## Vom eigenen Tool zum Produkt – Roadmap

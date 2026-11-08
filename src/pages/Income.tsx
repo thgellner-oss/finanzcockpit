@@ -1,3 +1,4 @@
+import { DocClip } from './Documents';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useCollection } from '../store';
 import { avgGross, avgNet, eur, fmtMonth, pct, sortedPayslips } from '../calc';
@@ -5,7 +6,7 @@ import { Card, CHART_COLORS, CrudTable, PageHeader, Stat, type FieldDef } from '
 import type { Payslip } from '../types';
 import { useStore } from '../store';
 
-const fields: FieldDef<Payslip>[] = [
+export const payslipFields: FieldDef<Payslip>[] = [
   { key: 'month', label: 'Abrechnungsmonat', type: 'month' },
   { key: 'employer', label: 'Arbeitgeber', type: 'text' },
   { key: 'gross', label: 'Gesamtbrutto', type: 'number' },
@@ -65,7 +66,7 @@ export default function Income() {
       <CrudTable
         title="Abrechnungen"
         items={[...sorted].reverse()}
-        fields={fields}
+        fields={payslipFields}
         onSave={save}
         onRemove={remove}
         addLabel="Abrechnung"
@@ -76,6 +77,7 @@ export default function Income() {
           return last ? { ...last, month: next, note: '' } : { month: next, employer: '', gross: 0, incomeTax: 0, soli: 0, churchTax: 0, pension: 0, health: 0, care: 0, unemployment: 0, net: 0, note: '' };
         }}
         columns={[
+          { label: '', render: (p) => <DocClip entityId={p.id} /> },
           { label: 'Monat', render: (p) => <strong>{fmtMonth(p.month)}</strong> },
           { label: 'Arbeitgeber', render: (p) => p.employer, hideMobile: true },
           { label: 'Brutto', render: (p) => eur(p.gross, 2), align: 'right' },

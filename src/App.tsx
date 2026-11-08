@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Briefcase, FileText, Goal, Landmark, LayoutDashboard, Moon, Settings as Cog, ShieldCheck, Sparkles, Sun, Wallet } from 'lucide-react';
+import { BarChart3, Briefcase, FileText, FolderOpen, Goal, Landmark, LayoutDashboard, Moon, Settings as Cog, ShieldCheck, Sparkles, Sun, Wallet } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
 import { eur, netWorth } from './calc';
 import Overview from './pages/Overview';
@@ -12,18 +12,20 @@ import Tax from './pages/Tax';
 import Goals from './pages/Goals';
 import Assistant from './pages/Assistant';
 import Settings from './pages/Settings';
+import Documents from './pages/Documents';
 
-export type Page = 'overview' | 'income' | 'portfolio' | 'insurance' | 'assets' | 'contracts' | 'tax' | 'goals' | 'assistant' | 'settings';
+export type Page = 'overview' | 'income' | 'portfolio' | 'insurance' | 'assets' | 'contracts' | 'tax' | 'goals' | 'assistant' | 'settings' | 'documents';
 
 const NAV: { id: Page; label: string; icon: typeof Wallet; mobile?: boolean }[] = [
   { id: 'overview', label: 'Übersicht', icon: LayoutDashboard, mobile: true },
+  { id: 'documents', label: 'Dokumente', icon: FolderOpen, mobile: true },
   { id: 'income', label: 'Einkommen', icon: Wallet },
   { id: 'portfolio', label: 'Depot', icon: BarChart3 },
   { id: 'insurance', label: 'Vorsorge', icon: ShieldCheck },
   { id: 'assets', label: 'Vermögen', icon: Briefcase, mobile: true },
   { id: 'contracts', label: 'Verträge & Kosten', icon: FileText, mobile: true },
   { id: 'tax', label: 'Steuer-Forecast', icon: Landmark },
-  { id: 'goals', label: 'Ziele', icon: Goal, mobile: true },
+  { id: 'goals', label: 'Ziele', icon: Goal },
   { id: 'assistant', label: 'Assistent', icon: Sparkles, mobile: true },
   { id: 'settings', label: 'Einstellungen', icon: Cog },
 ];
@@ -61,6 +63,7 @@ function Shell() {
     goals: <Goals />,
     assistant: <Assistant go={go} />,
     settings: <Settings />,
+    documents: <Documents />,
   }[page];
 
   return (
@@ -78,6 +81,7 @@ function Shell() {
             <button key={n.id} className={`nav-item ${page === n.id ? 'active' : ''}`} onClick={() => go(n.id)}>
               <n.icon size={18} />
               {n.label}
+              {n.id === 'documents' && data.documents.some((d) => d.status === 'neu') && <span className="nav-count">{data.documents.filter((d) => d.status === 'neu').length}</span>}
             </button>
           ))}
         </nav>

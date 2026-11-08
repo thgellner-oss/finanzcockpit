@@ -1,3 +1,4 @@
+import { DocClip } from './Documents';
 import { useState } from 'react';
 import { AlarmClock, Car, CreditCard, Home, Phone, Shield, Tv, Zap, Package } from 'lucide-react';
 import { useCollection } from '../store';
@@ -9,7 +10,7 @@ const cats = ['Wohnen', 'Versicherung', 'Kredit', 'Abo', 'Mobilität', 'Kommunik
 const intervals = ['monatlich', 'vierteljährlich', 'halbjährlich', 'jährlich'] as const;
 const icons: Record<string, typeof Home> = { Wohnen: Home, Versicherung: Shield, Kredit: CreditCard, Abo: Tv, Mobilität: Car, Kommunikation: Phone, Energie: Zap, Sonstiges: Package };
 
-const fields: FieldDef<Contract>[] = [
+export const contractFields: FieldDef<Contract>[] = [
   { key: 'name', label: 'Bezeichnung', type: 'text' },
   { key: 'provider', label: 'Anbieter', type: 'text' },
   { key: 'category', label: 'Kategorie', type: 'select', options: cats },
@@ -97,12 +98,13 @@ export default function Contracts() {
           <CrudTable
             title={filter === 'Alle' ? 'Alle Verträge' : filter}
             items={shown}
-            fields={fields}
+            fields={contractFields}
             onSave={save}
             onRemove={remove}
             addLabel="Vertrag"
             blank={() => ({ name: '', provider: '', category: filter === 'Alle' ? 'Abo' : (filter as Contract['category']), amount: 0, interval: 'monatlich' as const, startDate: '', endDate: '', noticePeriod: '', contractNo: '', note: '' })}
             columns={[
+          { label: '', render: (c) => <DocClip entityId={c.id} /> },
               { label: 'Vertrag', render: (c) => (<div><strong>{c.name}</strong><div className="muted small">{c.provider}{c.contractNo && ` · Nr. ${c.contractNo}`}</div></div>) },
               { label: 'Kategorie', render: (c) => <Badge tone="info">{c.category}</Badge>, hideMobile: true },
               { label: 'Betrag', render: (c) => `${eur(c.amount, 2)}`, align: 'right' },
@@ -114,6 +116,7 @@ export default function Contracts() {
             footer={
               <tfoot>
                 <tr>
+                  <td />
                   <td>Summe</td>
                   <td className="hide-m" />
                   <td className="right num">{eur(shown.reduce((s, c) => s + toMonthly(c.amount, c.interval), 0), 2)} / M</td>

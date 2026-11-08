@@ -76,6 +76,11 @@ export default function Tax() {
             )}
           </div>
 
+          {Object.keys(r.fromDocs).length > 0 && (
+            <p className="doc-note small">
+              📎 Aus Belegen übernommen und automatisch addiert: {Object.entries(r.fromDocs).map(([k, v]) => `${k} ${eur(v)}`).join(' · ')}
+            </p>
+          )}
           <h4 className="section-title">Werbungskosten</h4>
           <div className="form-grid">
             {num('commuteKm', 'Entfernung zur Arbeit (km, einfach)')}

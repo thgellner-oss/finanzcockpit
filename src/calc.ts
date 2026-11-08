@@ -200,11 +200,25 @@ export interface TaxResult {
   totalDue: number;
   refund: number;
   marginalRate: number;
+  fromDocs: Record<string, number>;
 }
 
 export function taxForecast(d: AppData): TaxResult {
-  const t: TaxSettings = d.tax;
-  const year = t.year;
+  const year = d.tax.year;
+  // übernommene Steuerbelege aus dem Dokumenten-Eingang addieren
+  const fromDocs: Record<string, number> = {};
+  (d.documents ?? []).forEach((doc) => {
+    if (doc.status === 'übernommen' && doc.tax && doc.tax.year === year) fromDocs[doc.tax.kind] = (fromDocs[doc.tax.kind] || 0) + doc.tax.amount;
+  });
+  const t: TaxSettings = {
+    ...d.tax,
+    donations: d.tax.donations + (fromDocs['Spende'] || 0),
+    craftsmanLabor: d.tax.craftsmanLabor + (fromDocs['Handwerker'] || 0),
+    householdServices: d.tax.householdServices + (fromDocs['Haushaltshilfe'] || 0),
+    workEquipment: d.tax.workEquipment + (fromDocs['Arbeitsmittel'] || 0),
+    training: d.tax.training + (fromDocs['Fortbildung'] || 0),
+    otherWerbungskosten: d.tax.otherWerbungskosten + (fromDocs['Sonstige Werbungskosten'] || 0),
+  };
   const slips = d.payslips.filter((p) => p.month.startsWith(String(year)));
   const months = new Set(slips.map((p) => p.month)).size;
   // Hochrechnung: fehlende Monate mit dem Ø der letzten 3 Abrechnungen auffüllen (Einmalzahlungen werden so nicht vervielfacht)
@@ -274,5 +288,6 @@ export function taxForecast(d: AppData): TaxResult {
     totalDue,
     refund: withheldTotal - totalDue,
     marginalRate,
+    fromDocs,
   };
 }

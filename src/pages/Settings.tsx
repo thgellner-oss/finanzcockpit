@@ -3,6 +3,7 @@ import { Download, Upload, RotateCcw, Trash2, ShieldCheck } from 'lucide-react';
 import { demoData, emptyData, useStore } from '../store';
 import { Card, PageHeader } from '../ui';
 import type { AppData, Profile } from '../types';
+import { clearFiles } from '../docs/fileStore';
 
 export default function Settings() {
   const { data, update, replace } = useStore();
@@ -63,7 +64,7 @@ export default function Settings() {
         <Card title="Zurücksetzen">
           <div className="btn-row">
             <button className="btn" onClick={() => confirm('Alle Daten durch Beispieldaten ersetzen?') && replace({ ...demoData(), profile: { ...demoData().profile, apiKey: data.profile.apiKey } })}><RotateCcw size={16} /> Beispieldaten laden</button>
-            <button className="btn danger" onClick={() => confirm('Wirklich ALLE Daten löschen? Das kann nicht rückgängig gemacht werden.') && replace({ ...emptyData(), profile: { ...emptyData().profile, apiKey: data.profile.apiKey } })}><Trash2 size={16} /> Alles löschen & neu starten</button>
+            <button className="btn danger" onClick={() => confirm('Wirklich ALLE Daten löschen? Das kann nicht rückgängig gemacht werden.') && (clearFiles(), true) && replace({ ...emptyData(), profile: { ...emptyData().profile, apiKey: data.profile.apiKey } })}><Trash2 size={16} /> Alles löschen & neu starten</button>
           </div>
         </Card>
       </div>

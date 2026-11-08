@@ -119,4 +119,28 @@ export interface AppData {
   tax: TaxSettings;
   chat: ChatMessage[];
   history: { date: string; netWorth: number }[];
+  documents: DocumentMeta[];
+}
+
+export type DocType = 'Gehaltsabrechnung' | 'Versicherung' | 'Vertrag' | 'Rechnung' | 'Steuerbeleg' | 'Depotauszug' | 'Sonstiges';
+export type TaxReceiptKind = 'Spende' | 'Handwerker' | 'Haushaltshilfe' | 'Arbeitsmittel' | 'Fortbildung' | 'Sonstige Werbungskosten';
+
+export interface DocumentMeta {
+  id: string;
+  fileName: string;
+  mime: string;
+  size: number;
+  uploaded: number;
+  docType: DocType;
+  title: string;
+  issuer: string;
+  date: string; // YYYY-MM-DD
+  tags: string[];
+  status: 'neu' | 'geprüft' | 'übernommen';
+  extractedVia: 'Texterkennung' | 'KI' | 'manuell';
+  confidence: number; // 0..1
+  text: string; // ausgelesener Text für die Suche (gekürzt)
+  draft: Record<string, unknown>; // ausgelesene, noch nicht übernommene Werte
+  linked?: { collection: 'payslips' | 'insurances' | 'contracts' | 'positions'; id: string };
+  tax?: { kind: TaxReceiptKind; amount: number; year: number };
 }

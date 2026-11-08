@@ -37,6 +37,7 @@ export function emptyData(): AppData {
     tax: emptyTax(new Date().getFullYear()),
     chat: [],
     history: [],
+    documents: [],
   };
 }
 
@@ -99,6 +100,7 @@ export function demoData(): AppData {
     tax: { ...emptyTax(year), churchMember: true, churchRate: 9, commuteKm: 22, commuteDays: 120, homeOfficeDays: 90, workEquipment: 650, training: 400, donations: 250, craftsmanLabor: 1800 },
     chat: [],
     history: [],
+    documents: [],
   };
   // synthetische Historie für den Verlauf
   const nw = netWorth(d);

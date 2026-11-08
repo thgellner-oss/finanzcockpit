@@ -57,7 +57,7 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', h);
@@ -65,7 +65,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose]);
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
+      <div className={`modal ${wide ? 'wide' : ''}`} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
         <div className="modal-head">
           <h3>{title}</h3>
           <button className="icon-btn" onClick={onClose} aria-label="Schließen">
@@ -91,7 +91,7 @@ export type FieldDef<T> = {
   help?: string;
 };
 
-export function EntityForm<T extends { id: string }>({ fields, initial, onSave, onCancel }: { fields: FieldDef<T>[]; initial: T; onSave: (t: T) => void; onCancel: () => void }) {
+export function EntityForm<T extends { id: string }>({ fields, initial, onSave, onCancel, submitLabel = 'Speichern' }: { fields: FieldDef<T>[]; initial: T; onSave: (t: T) => void; onCancel: () => void; submitLabel?: string }) {
   const [v, setV] = useState<T>(initial);
   const set = (k: keyof T, val: unknown) => setV((x) => ({ ...x, [k]: val }));
   return (
@@ -134,7 +134,7 @@ export function EntityForm<T extends { id: string }>({ fields, initial, onSave, 
           Abbrechen
         </button>
         <button type="submit" className="btn primary">
-          Speichern
+          {submitLabel}
         </button>
       </div>
     </form>

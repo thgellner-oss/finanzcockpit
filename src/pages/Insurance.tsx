@@ -1,3 +1,4 @@
+import { DocClip } from './Documents';
 import { useCollection } from '../store';
 import { eur, fmtDate, toMonthly } from '../calc';
 import { CrudTable, PageHeader, Stat, type FieldDef } from '../ui';
@@ -5,7 +6,7 @@ import type { Insurance as Ins } from '../types';
 
 const kinds = ['Kapital-LV', 'Fondsgebundene LV', 'Private Rente', 'Riester', 'Rürup', 'bAV', 'Sonstige'] as const;
 const intervals = ['monatlich', 'vierteljährlich', 'halbjährlich', 'jährlich'] as const;
-const fields: FieldDef<Ins>[] = [
+export const insuranceFields: FieldDef<Ins>[] = [
   { key: 'name', label: 'Bezeichnung', type: 'text' },
   { key: 'provider', label: 'Versicherer', type: 'text' },
   { key: 'kind', label: 'Art', type: 'select', options: kinds },
@@ -34,12 +35,13 @@ export default function Insurance() {
       <CrudTable
         title="Verträge mit Rückkaufswert"
         items={items}
-        fields={fields}
+        fields={insuranceFields}
         onSave={save}
         onRemove={remove}
         addLabel="Vertrag"
         blank={() => ({ name: '', provider: '', kind: 'Kapital-LV' as const, surrenderValue: 0, valueDate: new Date().toISOString().slice(0, 10), premium: 0, interval: 'monatlich' as const, maturity: '', expectedPayout: 0 })}
         columns={[
+          { label: '', render: (i) => <DocClip entityId={i.id} /> },
           { label: 'Vertrag', render: (i) => (<div><strong>{i.name}</strong><div className="muted small">{i.provider} · {i.kind}</div></div>) },
           { label: 'Rückkaufswert', render: (i) => <strong>{eur(i.surrenderValue)}</strong>, align: 'right' },
           { label: 'Stand', render: (i) => fmtDate(i.valueDate), hideMobile: true },
