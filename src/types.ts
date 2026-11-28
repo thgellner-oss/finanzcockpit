@@ -61,6 +61,7 @@ export interface Contract {
   endDate: string; // Laufzeitende / nächste Verlängerung
   noticePeriod: string; // z.B. "3 Monate"
   contractNo: string;
+  endsOn?: string; // YYYY-MM-DD: Vertrag endet endgültig (gekündigt, Auto abgegeben) – danach zählt er nicht mehr zu den Kosten
   note?: string;
 }
 

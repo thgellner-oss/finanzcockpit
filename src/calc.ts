@@ -75,8 +75,26 @@ export function avgGross(d: AppData, n = 3) {
   if (!last.length) return 0;
   return last.reduce((s, p) => s + p.gross, 0) / last.length;
 }
-export function monthlyFixedCosts(d: AppData) {
-  return d.contracts.reduce((s, c) => s + toMonthly(c.amount, c.interval), 0);
+/** Ist der Vertrag am Stichtag noch aktiv? Verträge mit „Endet endgültig zum“ zählen danach nicht mehr. */
+export function isContractActive(c: Contract, at: Date = new Date()) {
+  if (!c.endsOn) return true;
+  const last = new Date(c.endsOn + 'T23:59:59');
+  return Number.isNaN(last.getTime()) || at <= last;
+}
+export function activeContracts(contracts: Contract[], at: Date = new Date()) {
+  return contracts.filter((c) => isContractActive(c, at));
+}
+export function monthlyFixedCosts(d: AppData, at: Date = new Date()) {
+  return activeContracts(d.contracts, at).reduce((s, c) => s + toMonthly(c.amount, c.interval), 0);
+}
+/** Verträge, die ab heute bis zum Stichtag wegfallen, und das neue Budget danach */
+export function budgetChange(contracts: Contract[], at: Date) {
+  const now = new Date();
+  const active = activeContracts(contracts, now);
+  const ending = active.filter((c) => !isContractActive(c, at));
+  const before = active.reduce((s, c) => s + toMonthly(c.amount, c.interval), 0);
+  const saved = ending.reduce((s, c) => s + toMonthly(c.amount, c.interval), 0);
+  return { ending, before, after: before - saved, saved };
 }
 export function monthlyInsurancePremiums(d: AppData) {
   return d.insurances.reduce((s, i) => s + toMonthly(i.premium, i.interval), 0);
@@ -117,7 +135,7 @@ export function parseNoticeMonths(s: string): number {
 }
 /** Letzter Tag, an dem noch fristgerecht gekündigt werden kann */
 export function cancelDeadline(c: Contract): Date | null {
-  if (!c.endDate) return null;
+  if (!c.endDate || c.endsOn) return null; // bereits gekündigt/abgegeben: keine Kündigungsfrist mehr
   const end = new Date(c.endDate);
   const months = parseNoticeMonths(c.noticePeriod || '');
   const d = new Date(end);

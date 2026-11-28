@@ -67,6 +67,14 @@ const SIGNALS: Record<DocType, RegExp[]> = {
   Sonstiges: [],
 };
 
+function intervalOf(text: string) {
+  if (/vierteljährlich|quartalsweise|alle 3 monate/i.test(text)) return 'vierteljährlich';
+  if (/halbjährlich|alle 6 monate/i.test(text)) return 'halbjährlich';
+  if (/monatlich|mtl\./i.test(text)) return 'monatlich';
+  if (/jährlich|jahresbeitrag/i.test(text)) return 'jährlich';
+  return 'monatlich';
+}
+
 export function classify(text: string): { type: DocType; score: number } {
   let best = 'Sonstiges' as DocType;
   let bestScore = 0;
@@ -87,6 +95,26 @@ export function parseDocument(text: string, fileName: string): Extraction {
   const { type, score } = classify(text);
   const issuer = issuerGuess(lines);
   const base = { issuer, date: firstDate(text), title: fileName.replace(/\.[a-z0-9]+$/i, '') };
+
+  // Kfz-Versicherung (Beitragsrechnung / Nachtrag): laufender Vertrag mit Zahlweise aus dem Dokument
+  if (/kfz-?versicherungs-?(?:nr|nummer)|kfz-haftpflicht/i.test(text) && /beitragsrechnung|beitrag/i.test(text)) {
+    const plate = text.match(/[Ff]ahrzeug\s+([A-ZÄÖÜ]{1,3}[ -][A-Z]{1,2}[ -]\d{1,4}[EH]?)/)?.[1] ?? '';
+    const contractNo = text.match(/versicherungs-?(?:nr\.?|nummer)\s*:?\s*([A-Z0-9][A-Z0-9-]{4,24})/i)?.[1] ?? '';
+    const provider = (lines[0] ?? issuer).split(',')[0].trim() || issuer;
+    const d = {
+      name: `Kfz-Versicherung${plate ? ' ' + plate : ''}`,
+      provider,
+      category: 'Versicherung',
+      amount: amountAfter(lines, /gesamtbeitrag|zahlbetrag|zu zahlender beitrag/i, { last: true }),
+      interval: intervalOf(text),
+      startDate: '',
+      endDate: '',
+      noticePeriod: '',
+      contractNo,
+    };
+    const found = [d.amount, d.contractNo, plate].filter(Boolean).length;
+    return { ...base, issuer: provider, docType: 'Rechnung', title: `${d.name} – ${provider}`.slice(0, 80), draft: d, confidence: 0.4 + found * 0.2 };
+  }
 
   if (type === 'Gehaltsabrechnung') {
     const d = {
@@ -142,7 +170,7 @@ export function parseDocument(text: string, fileName: string): Extraction {
       provider: issuer,
       category: /strom|gas|energie|wärme/i.test(text) ? 'Energie' : /mobilfunk|internet|dsl|telefon/i.test(text) ? 'Kommunikation' : /versicherung/i.test(text) ? 'Versicherung' : /darlehen|kredit|tilgung/i.test(text) ? 'Kredit' : /miete|mietvertrag/i.test(text) ? 'Wohnen' : /kfz|leasing|ticket/i.test(text) ? 'Mobilität' : 'Abo',
       amount: amountAfter(lines, /(monatlich(?:er)?|abschlag|grundgebühr|beitrag|rate|gesamtbetrag|rechnungsbetrag|zu zahlen)/i, { exclude: /mwst %|ust %/i }),
-      interval: yearly && !monthly ? 'jährlich' : 'monatlich',
+      interval: /vierteljährlich|quartal/i.test(text) ? 'vierteljährlich' : /halbjährlich/i.test(text) ? 'halbjährlich' : yearly && !monthly ? 'jährlich' : 'monatlich',
       startDate: dateAfter(text, /(vertragsbeginn|beginn|ab dem|lieferbeginn)/),
       endDate: dateAfter(text, /(vertragsende|laufzeit bis|endet am|mindestlaufzeit bis|befristet bis)/),
       noticePeriod: notice,

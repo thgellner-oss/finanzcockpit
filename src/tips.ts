@@ -1,6 +1,7 @@
 import type { AppData } from './types';
 import {
   avgNet,
+  activeContracts,
   cancelDeadline,
   cashflow,
   costsByCategory,
@@ -55,7 +56,7 @@ export function generateTips(d: AppData): Tip[] {
   }
 
   // Abos
-  const abos = d.contracts.filter((c) => c.category === 'Abo');
+  const abos = activeContracts(d.contracts).filter((c) => c.category === 'Abo');
   const aboSum = abos.reduce((s, c) => s + toMonthly(c.amount, c.interval), 0);
   if (abos.length >= 3)
     tips.push({ id: 'abos', level: 'hinweis', area: 'Kosten', title: `${abos.length} Abos für ${eur(aboSum, 2)}/Monat`, text: `Das sind ${eur(aboSum * 12)} im Jahr. Prüfe, welche Abos du im letzten Monat wirklich genutzt hast – Rotation (z. B. nur ein Streamingdienst gleichzeitig) spart oft 30–50 %.` });
@@ -68,12 +69,12 @@ export function generateTips(d: AppData): Tip[] {
     if (days >= 0 && days <= 45)
       tips.push({ id: 'notice-' + c.id, level: 'wichtig', area: 'Verträge', title: `Kündigungsfrist: ${c.name}`, text: `Wenn du ${c.name} (${c.provider}) kündigen oder neu verhandeln willst, musst du das bis ${dl.toLocaleDateString('de-DE')} tun – noch ${days} Tage. Ein Vergleich lohnt sich besonders bei Strom, Kfz- und Handyverträgen.` });
   });
-  const energy = d.contracts.filter((c) => c.category === 'Energie' || c.name.toLowerCase().includes('kfz'));
+  const energy = activeContracts(d.contracts).filter((c) => !c.endsOn && (c.category === 'Energie' || c.name.toLowerCase().includes('kfz')));
   if (energy.length && new Date().getMonth() >= 9)
     tips.push({ id: 'switch-season', level: 'hinweis', area: 'Verträge', title: 'Wechselsaison nutzen', text: 'Kfz-Versicherungen laufen meist zum 1.1. – Stichtag zur Kündigung ist der 30.11. Auch Strom- und Gastarife lohnen einen jährlichen Vergleich.' });
 
   // Wohnkosten
-  const housing = costsByCategory(d.contracts).find((x) => x.name === 'Wohnen')?.value ?? 0;
+  const housing = costsByCategory(activeContracts(d.contracts)).find((x) => x.name === 'Wohnen')?.value ?? 0;
   const net = avgNet(d);
   if (net > 0 && housing / net > 0.4)
     tips.push({ id: 'housing', level: 'hinweis', area: 'Kosten', title: 'Hohe Wohnkostenquote', text: `Wohnen kostet ${pct(housing / net)} deines Nettoeinkommens. Faustregel: max. ca. 30–35 %.` });
@@ -148,7 +149,7 @@ export function financialSnapshot(d: AppData): string {
     `Depotpositionen: ${d.positions.map((p) => `${p.name} (${p.type}) ${eur(p.quantity * p.currentPrice)}, Sparplan ${eur(p.savingsPlan)}`).join('; ') || 'keine'}`,
     `Versicherungen mit Rückkaufswert: ${d.insurances.map((i) => `${i.name} (${i.kind}) RKW ${eur(i.surrenderValue)}, Beitrag ${eur(i.premium)} ${i.interval}, Ablauf ${i.maturity}`).join('; ') || 'keine'}`,
     `Weitere Vermögenswerte: ${d.assets.map((a) => `${a.name} (${a.category}) ${eur(a.value)}${a.debt ? `, Restschuld ${eur(a.debt)}` : ''}${a.monthlyIncome ? `, Ertrag ${eur(a.monthlyIncome)}/Monat` : ''}`).join('; ') || 'keine'}`,
-    `Verträge: ${d.contracts.map((c) => `${c.name} [${c.category}] ${eur(c.amount, 2)} ${c.interval}${c.endDate ? `, Ende ${c.endDate}` : ''}${c.noticePeriod ? `, Frist ${c.noticePeriod}` : ''}`).join('; ') || 'keine'}`,
+    `Verträge: ${d.contracts.map((c) => `${c.name} [${c.category}] ${eur(c.amount, 2)} ${c.interval}${c.endDate ? `, Ende ${c.endDate}` : ''}${c.noticePeriod ? `, Frist ${c.noticePeriod}` : ''}${c.endsOn ? `, endet endgültig zum ${c.endsOn}` : ''}`).join('; ') || 'keine'}`,
     `Ziele: ${d.goals.map((g) => { const p = goalProjection(g); return `${g.name}: ${eur(g.current)} von ${eur(g.target)}, ${eur(g.monthly)}/Monat, Deadline ${g.deadline}, ${p.onTrack ? 'im Plan' : 'nicht im Plan'}`; }).join('; ') || 'keine'}`,
     `Steuerprognose ${d.tax.year}: ${tax.months} Abrechnungen erfasst, hochgerechnetes Brutto ${eur(tax.gross)}, zvE ${eur(tax.zvE)}, Grenzsteuersatz ${pct(tax.marginalRate, 0)}, ${tax.refund >= 0 ? 'Erstattung' : 'Nachzahlung'} ca. ${eur(Math.abs(tax.refund))}; Werbungskosten ${eur(tax.werbungskosten.total)}${d.tax.married ? ', zusammenveranlagt' : ''}`,
   ];
